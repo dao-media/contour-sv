@@ -13,9 +13,6 @@ run_worker_first = ["/api/*"]
 # The app routes by hash (#light / #dark and steps), so any unknown path serves index.html.
 not_found_handling = "single-page-application"
 
-# Workers Builds runs `npx wrangler preview` for branches and PRs; it needs this block (it can be empty).
-[previews]
-
 # Cloudflare Email Service. Sends as contour@daneoleary.com (daneoleary.com is onboarded for sending).
 [[send_email]]
 name = "EMAIL"
@@ -26,5 +23,20 @@ name = "EMAIL_LIMIT"
 namespace_id = "1001"
 
   [ratelimits.simple]
+  limit = 3
+  period = 60
+
+# Previews (Workers Builds runs `npx wrangler preview` for each branch and PR) don't inherit
+# bindings, so they get their own: the same sender, and a separate rate-limit counter.
+[previews]
+
+[[previews.send_email]]
+name = "EMAIL"
+
+[[previews.ratelimits]]
+name = "EMAIL_LIMIT"
+namespace_id = "1002"
+
+  [previews.ratelimits.simple]
   limit = 3
   period = 60
