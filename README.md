@@ -4,7 +4,9 @@ Contour Skill Visualizer is a designer self-assessment web app for mapping skill
 
 The **canonical app** lives in **`t-shaped/`**: [SolidJS](https://www.solidjs.com/) shell + [Vite](https://vitejs.dev/), step flow in **`appRuntime.js`**, templates in **`index.html`**.
 
-Netlify configuration at the **repo root** builds and publishes **`t-shaped/dist`**.
+Hosted on **Cloudflare Workers** (static assets only, no Worker script): `wrangler.toml` at the **repo root** serves **`t-shaped/dist`**. Workers Builds runs `npm run build`, then `npx wrangler deploy`. Asset headers live in `t-shaped/public/_headers`; `t-shaped/public/.assetsignore` keeps design sources (`*.ai`) out of the upload (Workers caps each asset at 25 MiB).
+
+Deploy by hand from the repo root: `npm run deploy` (needs a Cloudflare token with Workers Scripts edit). Preview the Worker locally: `npm run preview:cf`.
 
 ## Stack
 
