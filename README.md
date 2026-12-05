@@ -4,7 +4,7 @@ Contour Skill Visualizer is a designer self-assessment web app for mapping skill
 
 The **canonical app** lives in **`t-shaped/`**: [SolidJS](https://www.solidjs.com/) shell + [Vite](https://vitejs.dev/), step flow in **`appRuntime.js`**, templates in **`index.html`**.
 
-Hosted on **Cloudflare Workers** (static assets only, no Worker script): `wrangler.toml` at the **repo root** serves **`t-shaped/dist`**. Workers Builds runs `npm run build`, then `npx wrangler deploy`. Asset headers live in `t-shaped/public/_headers`; `t-shaped/public/.assetsignore` keeps design sources (`*.ai`) out of the upload (Workers caps each asset at 25 MiB).
+Hosted on **Cloudflare Workers** at https://contour.daneoleary.com: `wrangler.toml` at the **repo root** serves **`t-shaped/dist`** as static assets, and `worker/index.js` handles the one API route, `POST /api/send-shape-email`. Workers Builds runs `npm run build`, then `npx wrangler deploy`. Asset headers live in `t-shaped/public/_headers`; `t-shaped/public/.assetsignore` keeps design sources (`*.ai`) out of the upload (Workers caps each asset at 25 MiB).
 
 Deploy by hand from the repo root: `npm run deploy` (needs a Cloudflare token with Workers Scripts edit). Preview the Worker locally: `npm run preview:cf`.
 
@@ -15,13 +15,13 @@ Deploy by hand from the repo root: `npm run deploy` (needs a Cloudflare token wi
 - **Export pipeline:** `t-shaped/src/exportRuntime.js` (SVG + raster export)
 - **Styling:** Tailwind v4 CLI — source `t-shaped/styles.css`, output `t-shaped/styles.out.css` (generated; commit or regenerate in CI)
 - **Animation / UX:** GSAP (`t-shaped/src/gsap-animations.js`), Tippy.js (`t-shaped/src/tippy-tooltips.js`)
-- **Optional backend:** Netlify function `/.netlify/functions/send-shape-email` (`netlify/functions/send-shape-email.js`)
+- **Email:** `worker/index.js` (Cloudflare Worker) sends the results email with Cloudflare Email Service; copy lives in `worker/emailContent.js`
 
 ### Tools and libraries
 
 - **Build:** Vite, TypeScript, Tailwind CSS (+ PostCSS + Autoprefixer)
-- **Email (functions):** Netlify Functions + Nodemailer
-- **Image / export helpers:** `html-to-image` (frontend), `@resvg/resvg-js`, `pngjs`, `jpeg-js`, `archiver`
+- **Email:** Cloudflare Email Service (`send_email` binding), rate-limited per IP (`ratelimits` binding)
+- **Image / export helpers:** `html-to-image` (PNG/JPEG in the browser), `fflate` (zips the files for email in the browser)
 - **E2E (optional):** Playwright (`t-shaped` — `npm run test:e2e` after `npm run test:e2e:install`)
 
 ## User flow (5 steps)
@@ -30,16 +30,17 @@ Deploy by hand from the repo root: `npm run deploy` (needs a Cloudflare token wi
 2. **Profile** — Generalist (**8–12** skills) or Specialist (**5–6** skills).
 3. **Select** — Categories and specializations; **Random** and clear (**⟲**).
 4. **Rank** — Thermometer per skill (0–10); **8**, **9**, and **10** are globally unique (quota panel). **Rate All** presets and reset.
-5. **Shape** — Auto-detected archetype; Labels/Key visualization toggle; export PNG / JPEG / SVG; optional email ZIP via Netlify function. Step 5 blurb (`#shape-result-sub`) is newline-split into stacked paragraphs for spacing; **Learn More** sits in a sibling row for screen-reader order.
+5. **Shape** — Auto-detected archetype; Labels/Key visualization toggle; export PNG / JPEG / SVG; optional email: the browser zips the PNG, JPEG and SVG and the Worker emails them. Step 5 blurb (`#shape-result-sub`) is newline-split into stacked paragraphs for spacing; **Learn More** sits in a sibling row for screen-reader order.
 
 ## Project structure
 
 ```text
 .
-├── netlify.toml              # Publish t-shaped/dist, functions netlify/functions
-├── netlify/functions/
-│   └── send-shape-email.js
-├── package.json              # Root: scripts (dev:shape, build:shape, build:css), function + Tailwind deps
+├── wrangler.toml             # Worker: assets (t-shaped/dist), email + rate-limit bindings
+├── worker/
+│   ├── index.js              # POST /api/send-shape-email; everything else is static assets
+│   └── emailContent.js       # Shape guide + email HTML
+├── package.json              # Root: scripts (build, deploy, preview:cf), wrangler + Tailwind
 ├── t-shaped/                 # Vite + Solid app
 │   ├── public/
 │   ├── src/
@@ -123,52 +124,36 @@ npm run test:e2e
 
 ---
 
-### Full stack (Netlify dev + functions)
+### Full stack (Worker + email)
 
-Install **root** dependencies (functions + Tailwind CLI used by root scripts), then install **t-shaped** and start Netlify dev (serves per root `netlify.toml`; build output is `t-shaped/dist`):
-
-```bash
-npm install
-cd t-shaped && npm install && cd ..
-npx netlify dev
-```
-
-Use the URL Netlify prints (often **http://localhost:8888**). For local SMTP, use something like [Mailpit](https://github.com/axllent/mailpit) and set env vars below.
+`npm run preview:cf` builds the app and runs it in `wrangler dev` (usually **http://localhost:8787**), with the email endpoint. Locally, sends don't leave your machine: wrangler writes each email and its zip to `.wrangler/tmp/email/` and logs the paths.
 
 ---
 
 ### Windows
 
-Same commands in **PowerShell** or **Command Prompt**; quote paths with spaces, e.g. `cd "C:\Users\You\Projects\Claude Code"`. Allow Node through the firewall if prompted on first `netlify dev`.
+Same commands in **PowerShell** or **Command Prompt**; quote paths with spaces, e.g. `cd "C:\Users\You\Projects\Claude Code"`. Allow Node through the firewall if prompted on first `wrangler dev`.
 
-## Native email setup (Netlify + localhost)
+## Email setup (Cloudflare)
 
-The app calls `/.netlify/functions/send-shape-email`. Copy **`.env.example`** (repo root) and set:
+- **Sender:** `contour@daneoleary.com`, replies to `hello@daneoleary.com`. daneoleary.com is onboarded in **Email Service → Email Sending** (its SPF/DKIM records are already in DNS).
+- **Who it can send to:** on the Workers Free plan, Email Sending only delivers to verified destination addresses. Sending to any user needs **Workers Paid**.
+- **Abuse limits:** the endpoint only accepts requests from the app's own origins, at most 3 per minute per IP, with a zip of up to 5 MB.
 
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE` (`true` / `false`)
-- `SMTP_USER`, `SMTP_PASS` (optional for local sinks without auth)
-- `SMTP_FROM`
-
-On Netlify: **Site settings → Environment variables**.
-
-## Lockfiles (Vercel / Netlify / `npm ci`)
+## Lockfiles (`npm ci`)
 
 **Never** add `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml` to `.gitignore`. Install steps need the lockfile beside each `package.json`.
 
 This repo **tracks**:
 
-- **`package-lock.json`** at the repo root (Netlify Functions + root scripts).
-- **`t-shaped/package-lock.json`** next to the Vite app (what Vercel uses when **Root Directory** is `t-shaped`).
+- **`package-lock.json`** at the repo root (wrangler + root scripts).
+- **`t-shaped/package-lock.json`** next to the Vite app.
 
 Confirm on GitHub that both files appear in the file tree on `main`.
 
-## Deploy (Netlify)
+## Deploy (Cloudflare Workers Builds)
 
-From **`netlify.toml`** at repo root:
-
-- **Build command:** `npm ci && cd t-shaped && npm ci && npm run build`
-- **Publish directory:** `t-shaped/dist`
-- **Functions directory:** `netlify/functions`
+Workers Builds is connected to this repo: every push to `main` runs `npm run build`, then `npx wrangler deploy`. Pull requests get preview builds.
 
 ## Notes
 

@@ -1,10 +1,42 @@
-# Cloudflare Worker with static assets only: no Worker script, everything is served from the
-# built Vite app in t-shaped/dist. Workers Builds runs `npm run build` (root postinstall installs
-# t-shaped), then `npx wrangler deploy` uploads the assets.
+# Cloudflare Worker: serves the built Vite app in t-shaped/dist, plus one endpoint
+# (POST /api/send-shape-email, worker/index.js) that emails a user their chart files.
+# Workers Builds runs `npm run build` (root postinstall installs t-shaped), then `npx wrangler deploy`.
 name = "contour-sv"
+main = "worker/index.js"
 compatibility_date = "2026-10-01"
 
 [assets]
 directory = "./t-shaped/dist"
+binding = "ASSETS"
+# Only the API reaches the Worker script; every other request is served straight from the assets.
+run_worker_first = ["/api/*"]
 # The app routes by hash (#light / #dark and steps), so any unknown path serves index.html.
 not_found_handling = "single-page-application"
+
+# Cloudflare Email Service. Sends as contour@daneoleary.com (daneoleary.com is onboarded for sending).
+[[send_email]]
+name = "EMAIL"
+
+# 3 emails a minute per IP, so the endpoint can't be used to spam.
+[[ratelimits]]
+name = "EMAIL_LIMIT"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+# Previews (Workers Builds runs `npx wrangler preview` for each branch and PR) don't inherit
+# bindings, so they get their own: the same sender, and a separate rate-limit counter.
+[previews]
+
+[[previews.send_email]]
+name = "EMAIL"
+
+[[previews.ratelimits]]
+name = "EMAIL_LIMIT"
+namespace_id = "1002"
+
+  [previews.ratelimits.simple]
+  limit = 3
+  period = 60

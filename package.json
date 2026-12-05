@@ -1,10 +1,10 @@
 {
-  "name": "contour-skill-visualizer-functions",
+  "name": "contour-skill-visualizer",
   "private": true,
   "version": "0.15.0",
-  "description": "Netlify functions for Contour Skill Visualizer email delivery",
+  "description": "Contour Skill Visualizer: the app (t-shaped/) and its Cloudflare Worker (worker/)",
   "scripts": {
-    "dev": "netlify dev",
+    "dev": "cd t-shaped && npm run dev",
     "dev:shape": "cd t-shaped && npm run dev",
     "build": "cd t-shaped && npm run build",
     "build:shape": "cd t-shaped && npm run build",
@@ -14,14 +14,6 @@
     "watch:css": "tailwindcss -i ./t-shaped/styles.css -o ./t-shaped/styles.out.css --watch",
     "deploy": "npm run build && wrangler deploy",
     "preview:cf": "npm run build && wrangler dev"
-  },
-  "dependencies": {
-    "@resvg/resvg-js": "^2.6.2",
-    "archiver": "^7.0.1",
-    "html-to-image": "^1.11.13",
-    "jpeg-js": "^0.4.4",
-    "nodemailer": "^6.9.16",
-    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.2.4",
