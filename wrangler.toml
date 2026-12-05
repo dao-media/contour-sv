@@ -13,6 +13,9 @@ run_worker_first = ["/api/*"]
 # The app routes by hash (#light / #dark and steps), so any unknown path serves index.html.
 not_found_handling = "single-page-application"
 
+# Workers Builds runs `npx wrangler preview` for branches and PRs; it needs this block (it can be empty).
+[previews]
+
 # Cloudflare Email Service. Sends as contour@daneoleary.com (daneoleary.com is onboarded for sending).
 [[send_email]]
 name = "EMAIL"
