@@ -1,0 +1,3 @@
+# Design source files kept beside the exported icons; never served.
+*.ai
+*.tmp

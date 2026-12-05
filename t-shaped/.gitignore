@@ -1,9 +1,9 @@
-# Do NOT add package-lock.json (or yarn.lock / pnpm-lock.yaml) here — Vercel needs it.
+# Do NOT add package-lock.json (or yarn.lock / pnpm-lock.yaml) here — npm ci in Workers Builds needs it.
 
 node_modules
 dist
 .DS_Store
-.vercel
+.wrangler
 .env*.local
 playwright-report
 test-results

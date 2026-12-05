@@ -1,0 +1,10 @@
+# Cloudflare Worker with static assets only: no Worker script, everything is served from the
+# built Vite app in t-shaped/dist. Workers Builds runs `npm run build` (root postinstall installs
+# t-shaped), then `npx wrangler deploy` uploads the assets.
+name = "contour-sv"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "./t-shaped/dist"
+# The app routes by hash (#light / #dark and steps), so any unknown path serves index.html.
+not_found_handling = "single-page-application"
