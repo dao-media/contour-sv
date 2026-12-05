@@ -6,6 +6,7 @@ import {
   buildToolSectionsByFirstSkill,
 } from "./guideToolsData.js";
 import { resolveToolWebsiteUrl } from "./guideToolUrls.js";
+import { zipSync } from "fflate";
 
 const DATA = {
   categories: [
@@ -1225,26 +1226,6 @@ function getShapeGraphicHeadline(shapeKey, rawName) {
   return `You're ${art} ${shapeKey}-Shaped Designer`;
 }
 
-function showEmailComingSoon() {
-  const btn = document.querySelector('[data-action="email-files"]');
-  if (!btn) return;
-  btn.classList.remove("btn-shudder");
-  // restart animation
-  // eslint-disable-next-line no-unused-expressions
-  btn.offsetWidth;
-  btn.classList.add("btn-shudder");
-  btn.setAttribute("data-tippy-content", "Coming soon");
-  if (window.TShapedTippy) {
-    TShapedTippy.initIn(document);
-    if (btn._tippy) {
-      btn._tippy.show();
-      setTimeout(() => {
-        btn._tippy?.hide();
-      }, 3000);
-    }
-  }
-}
-
 function escapeForEmailLine(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
 }
@@ -1443,7 +1424,7 @@ function handleAction(action) {
       downloadSvg();
       break;
     case "email-files":
-      showEmailComingSoon();
+      emailShapeFiles();
       break;
     case "learn-more-shape": {
       const guide = document.getElementById("shape-guide-card");
@@ -3188,36 +3169,33 @@ const exportManager = createExportManager({
   },
 });
 
-async function sendEmailViaBackend({ toEmail, userName, shapeKey, svgString, baseName }) {
-  const resp = await fetch("/.netlify/functions/send-shape-email", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      toEmail,
-      userName,
-      shapeKey,
-      svgString,
-      baseName,
+/** Zips the export files in the browser and asks the Worker to email them (worker/index.js). */
+async function sendEmailViaBackend({ toEmail, userName, shapeKey, files, baseName }) {
+  const entries = {};
+  await Promise.all(
+    files.map(async (f) => {
+      entries[f.name] = new Uint8Array(await f.blob.arrayBuffer());
     }),
-  });
+  );
+  const zipBytes = zipSync(entries, { level: 6 });
+  const form = new FormData();
+  form.set("toEmail", toEmail);
+  form.set("userName", userName || "");
+  form.set("shapeKey", shapeKey);
+  form.set("baseName", baseName);
+  form.set("zip", new Blob([zipBytes], { type: "application/zip" }), `${baseName}-files.zip`);
+
+  const resp = await fetch("/api/send-shape-email", { method: "POST", body: form });
   if (!resp.ok) {
     const raw = await resp.text();
-    const unsupportedLocalServer =
-      (resp.status === 404 || resp.status === 501) &&
-      (raw.includes("Unsupported method ('POST')") ||
-        raw.includes("Error response") ||
-        raw.includes("<!DOCTYPE HTML>"));
-    if (unsupportedLocalServer) {
+    if (resp.status === 404 && raw.includes("<")) {
       throw new Error(
-        "Email backend endpoint is unavailable on this server. Run the app with `npx netlify dev` and open http://localhost:8888 to use native email sending."
+        "The email endpoint isn't running on this server. Use `npm run preview:cf` (wrangler dev) to try email locally.",
       );
     }
     let detail = raw;
     try {
-      const data = JSON.parse(raw);
-      detail = data?.error || raw;
+      detail = JSON.parse(raw)?.error || raw;
     } catch {}
     throw new Error(detail || `Email request failed (${resp.status}).`);
   }
@@ -3232,20 +3210,34 @@ async function emailShapeFiles() {
     alert("Add a valid email in Step 1 or Step 5 to send files.");
     return;
   }
+  const btn = document.querySelector('[data-action="email-files"]');
+  const label = btn?.textContent;
+  if (btn) {
+    if (btn.dataset.sending === "1") return;
+    btn.dataset.sending = "1";
+    btn.disabled = true;
+    btn.textContent = "Sending…";
+  }
   try {
-    const { shapeKey, svgStr } = await exportManager.createExportFileBundle();
+    const { shapeKey, files } = await exportManager.createExportFileBundle();
     await sendEmailViaBackend({
       toEmail: state.userEmail,
       userName: state.userName,
       shapeKey,
-      svgString: svgStr,
+      files,
       baseName: exportManager.getExportBaseName(shapeKey),
     });
     alert("Email sent. Check your inbox in a moment.");
   } catch (err) {
     console.error(err);
     const detail = err instanceof Error ? err.message : String(err);
-    alert(`Could not prepare your email package. Please try again.\n\nDetails: ${detail}`);
+    alert(`Could not send your files. Please try again.\n\nDetails: ${detail}`);
+  } finally {
+    if (btn) {
+      delete btn.dataset.sending;
+      btn.textContent = label;
+      syncEmailFilesButtonState();
+    }
   }
 }
 
